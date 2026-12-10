@@ -1,80 +1,68 @@
 # SootSniffer
-A low-cost, DIY particle counter that uses a Raspberry Pi 5 and a microscope-style camera to detect, count, and log airborne soot particles in real time
 
-## Why I Built SootSniffer - the problem
-- Soot and other fine airborne particles come from combustion (vehicles, fires, stoves, industry) and are linked to respiratory and cardiovascular health problems
-- Most people have no way to see or measure the particles in the air around them
-- Commercial particle counters are expensive and are usually closed boxes that give you a number but never show you the particles
-- I wanted a counter that is affordable, transparent, and lets you actually see what is being counted
+A low-cost particle counter built on a Raspberry Pi 5 and a 100× camera lens. It images a backlit sample slide, detects soot and dust particles with OpenCV, and streams an annotated live count to any browser on the network. Built to monitor soot near fireplaces.
+
+## Why
+Soot from combustion (vehicles, fires, stoves, industry) is linked to respiratory and cardiovascular problems, but most people can't measure it. Commercial particle counters are expensive and only show a number. SootSniffer is cheap and shows you every particle it counts.
 
 ## Features
-- Live video feed of the sample, viewable from any device on the network (Pi or Mac)
-- Automatic particle detection using computer vision
-- Detected particles highlighted on the live feed
-- Particle count displayed on every frame
-- Timestamped count logging to a CSV file (opens in Excel or Google Sheets)
-- Automatic image capture of annotated frames at a set interval
-- Adjustable detection settings (minimum size, maximum size, brightness threshold)
-- Remote control of the Pi from a laptop, with no keyboard or monitor needed
+- Live MJPEG video feed on port 8000, viewable from the Pi or another device
+- Each detected particle circled in green, with the count and timestamp on every frame
+- Count logged to `particle_log.csv` once per second
+- Annotated frame saved to `particle_images/` every 30 s
+- Adjustable size limits, darkness threshold, and exposure
+- Runs headless; controlled remotely with Raspberry Pi Connect
 
-## Tools Used
-### Hardware
-- Raspberry Pi 5
-- Raspberry Pi HQ Camera (CS mount)
-- x100 lens
-- Battery-powered LED backlight
-- Glass microscope slides and coverslips
-- 3D-printed frame (black filament to block stray light)
-- Jumper wires, LED, and resistor for the status indicator
+## Hardware
+| Part | Notes |
+|---|---|
+| Raspberry Pi 5 | Needs the official 5 V 5 A supply, or the camera can drop out |
+| Raspberry Pi HQ Camera (CS mount) | Ribbon cable in CAM/DISP 0 |
+| 100× lens | The camera takes the place of a microscope eyepiece |
+| Battery-powered LED backlight | Shines through the slide |
+| Glass slides and coverslips | Sample carrier |
+| 3D-printed frame, lens cylinder, slide holder, Pi display stand | Fusion 360 (`.f3d` files in this repo), black filament to block stray light |
+| Status LED and resistor | |
 
-### Software
-- Python 3
-- OpenCV (cv2)
-- NumPy
-- Picamera2 / libcamera (rpicam-apps)
-- Raspberry Pi Connect (remote access)
-- Fusion360 (CAD)
+## Software
+Python 3, OpenCV, NumPy, Picamera2 (libcamera). Code: [`sootsniffer.py`](sootsniffer.py)
 
-## How to Use
-1. Clean a microscope slide with isopropyl alcohol so no stray dust is counted
-2. Expose the slide to the air you want to sample for a set amount of time
-3. Place the coverslip on top and slide it into the holder with the sampled side facing the lens
-4. Turn on the backlight and start the program on the Pi:
 ```bash
-python3 sootsniffer.py
+sudo apt install -y python3-picamera2 python3-opencv python3-numpy
 ```
-5. Open the live feed in a browser:
-   - On the Pi: `http://localhost:8000`
-   - On another device: `http://<PI_IP_ADDRESS>:8000` (find the IP with `hostname -I`)
-6. Read the live count, then open `particle_log.csv` and the `particle_images` folder for the saved data
-7. Press Ctrl+C to stop
 
-## How SootSniffer works
-- The frame holds the slide at a fixed distance from the lens so every sample is in focus and in the same position
-- The LED backlight shines through the slide, so particles block the light and appear as dark spots on a bright background
-- The HQ camera captures frames and Picamera2 passes them to OpenCV
-- Each frame is converted to grayscale and blurred slightly to remove sensor noise
-- A threshold separates dark particles from the bright background
-- Contours are found around each dark spot, and any spot outside the minimum and maximum size limits is rejected as noise or debris
-- Each accepted particle is circled in green and counted
-- The count and a timestamp are drawn on the frame, which is streamed over the network as MJPEG
-- Every count is written to a CSV file, and annotated images are saved at a regular interval
-- Exposure is locked to a fixed shutter time so the image brightness stays consistent from frame to frame
+## How to use
+1. Clean a slide with isopropyl alcohol so old dust isn't counted.
+2. Expose it to the air you want to sample for a set time.
+3. Add a coverslip and load it with the sampled side facing the lens.
+4. Turn on the backlight and run `python3 sootsniffer.py`.
+5. Open `http://localhost:8000` on the Pi, or `http://<PI_IP>:8000` from another device (`hostname -I` shows the IP).
+6. Stop with Ctrl+C. Results are in `particle_log.csv` and `particle_images/`.
 
-## Challenges and Fixes
-- **Rolling dark bands across the feed:** I first suspected flicker from the light, but the bands appeared with a battery-powered light and a different light source. The cause was a smudge on the lens, which is hugely magnified at x100. Cleaning the lens and fixing the shutter time reduced the problem
-- **Camera not detected:** The ribbon cable has to go in the camera port (CAM/DISP 0) on the Pi 5 and be fully seated
-- **Lens too close to the slide:** The slide has to sit at the lens focal distance, not touching it, so the frame is designed around a measured focus distance
-- **Low power warning:** The Pi 5 needs the official 5V 5A power supply, or the camera can drop out
-- **Slide contamination:** Any dust already on the slide is counted as a particle, so slides are cleaned before every sample
+## How it works
+1. The frame holds the slide at the lens's measured focal distance, so every sample sits in the same place and in focus.
+2. Particles block the backlight and show up as dark spots.
+3. Picamera2 captures 1280×720 frames at 10 fps with exposure locked at 1/30 s, so brightness stays constant between frames.
+4. Each frame is converted to grayscale and blurred (5×5) to cut sensor noise.
+5. A 51 px local-background estimate is subtracted from the frame. Comparing each pixel to its surroundings, rather than to a fixed value, keeps detection working when the backlight is uneven.
+6. Spots more than 30 levels darker than their background become contours. Contours between 5 and 500 px² are counted. Smaller ones are treated as noise and larger ones as debris.
+
+## Challenges and fixes
+| Problem | Fix |
+|---|---|
+| Dark bands rolling across the feed | Suspected light flicker, but they appeared with a battery light and a second light source too. The cause was a smudge on the lens, magnified 100×. Cleaning it and locking the shutter time fixed most of it. |
+| Camera not detected | Seat the ribbon fully in CAM/DISP 0 |
+| Image out of focus | Lens was touching the slide. Designed the frame around the measured focal distance. |
+| Low-power warning, camera dropouts | Switched to the official 5 V 5 A supply |
+| Dust counted as particles | Clean every slide before sampling |
 
 ## Results
-- Success! Able to accurately track and detect dust particles
-  
-## Future Improvements
-- Calibrate pixels to micrometers with a stage micrometer so particle size can be reported
-- Add a small fan to draw air over the slide
-- Sort particles by size and shape to tell soot apart from pollen, fibers, and dust
-- Add a live graph of particle count over time to the web page
-- Make the frame fully enclosed and slide-loading for repeatable, one-handed use
-- Train a machine learning model to classify particle types
+Detects and counts particles on sampled slides in real time. [TODO: add a sample count or a comparison against a reference measurement]
+
+## Status
+Working prototype. Next steps:
+- Calibrate pixels to micrometers with a stage micrometer to report particle size
+- Add a fan to pull air over the slide
+- Classify particles (soot, pollen, fiber, dust) by size and shape, then with an ML model
+- Live count-over-time graph on the web page
+- Fully enclosed, slide-loading frame
